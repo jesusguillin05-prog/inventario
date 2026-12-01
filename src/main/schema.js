@@ -77,6 +77,16 @@ CREATE TABLE IF NOT EXISTS gastos (
   monto INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  password_salt TEXT NOT NULL,
+  recovery_hash TEXT,
+  recovery_salt TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE VIEW IF NOT EXISTS stock_actual AS
   SELECT p.id AS producto_id,
          COALESCE(SUM(m.cantidad), 0) AS stock

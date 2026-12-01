@@ -5,6 +5,9 @@ import { getMonthlyReport, getDailyReport } from './reportQueries.js'
 import { reconcilePurchaseTotal } from './purchaseUtils.js'
 import { reconcileSaleTotal } from './saleUtils.js'
 import { saveProductImage } from './productImageStorage.js'
+import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { extname } from 'node:path'
 
 // Fecha LOCAL (toISOString usa UTC y en Colombia, después de las 7 pm, daría el día siguiente)
 const hoy = () => {
@@ -20,6 +23,11 @@ const validarItems = (items, campoPrecio) => {
       throw new Error('La cantidad debe ser un número entero mayor a 0')
     if (!(it[campoPrecio] >= 0)) throw new Error('El precio no es válido')
   }
+}
+
+const generateRecoveryKey = () => {
+  const bytes = randomBytes(6).toString('hex').toUpperCase()
+  return `${bytes.slice(0, 4)}-${bytes.slice(4, 8)}-${bytes.slice(8, 12)}`
 }
 
 export function registerIpc() {
@@ -93,13 +101,17 @@ export function registerIpc() {
         })
 
       const stockInicial = Number(payload.stock_inicial || 0)
-      if (stockInicial > 0) {
+      const costoUnitario = Number(payload.costo_unitario ?? payload.costo ?? 0)
+
+      try {
         db.prepare(
           `
           INSERT INTO movimientos (producto_id, tipo, cantidad, costo_unitario, fecha, referencia, nota)
           VALUES (?, 'entrada', ?, ?, ?, 'stock_inicial', 'Inventario inicial')
         `
-        ).run(info.lastInsertRowid, stockInicial, Number(payload.costo || 0), hoy())
+        ).run(info.lastInsertRowid, stockInicial, costoUnitario, hoy())
+      } catch (error) {
+        console.log('Error al insertar movimiento de stock inicial:', error)
       }
 
       return info.lastInsertRowid
@@ -324,20 +336,20 @@ export function registerIpc() {
       if (!productoActual) throw new Error('Producto no encontrado')
 
       const cantidad = Number(it.cantidad)
-      const costoLote = Number(it.costo_unitario || 0)
+      const costoUnitario = Number(it.costo_unitario || 0)
 
-      const itemInfo = insItem.run(compraId, it.producto_id, cantidad, costoLote)
+      const itemInfo = insItem.run(compraId, it.producto_id, cantidad, costoUnitario)
       const itemId = Number(itemInfo.lastInsertRowid)
       insMov.run(
         it.producto_id,
         'entrada',
         cantidad,
-        costoLote,
+        costoUnitario,
         fecha,
         `compra:${compraId}:item:${itemId}`
       )
 
-      const nuevoCosto = Number(productoActual.costo || 0) + costoLote
+      const nuevoCosto = Number(productoActual.costo || 0) + costoUnitario * cantidad
       updCosto.run(nuevoCosto, it.producto_id)
     }
 
@@ -370,7 +382,7 @@ export function registerIpc() {
 
       for (const row of rows) {
         db.prepare('UPDATE productos SET costo = MAX(0, costo - ?) WHERE id = ?').run(
-          Number(row.costo_unitario || 0),
+          Number(row.cantidad || 0) * Number(row.costo_unitario || 0),
           row.producto_id
         )
         db.prepare('DELETE FROM movimientos WHERE referencia = ?').run(
@@ -384,7 +396,7 @@ export function registerIpc() {
     }
 
     db.prepare('UPDATE productos SET costo = MAX(0, costo - ?) WHERE id = ?').run(
-      Number(item.costo_unitario || 0),
+      Number(item.cantidad || 0) * Number(item.costo_unitario || 0),
       item.producto_id
     )
 
@@ -442,4 +454,179 @@ export function registerIpc() {
   ipcMain.handle('reportes:diario', (_e, dia, categoriaId = null) =>
     getDailyReport(db, dia, categoriaId)
   )
+
+  // ---------- Registro e inicio de sesión ----------
+  const hashPassword = (password, salt) => scryptSync(String(password), salt, 64).toString('hex')
+
+  const passwordsMatch = (password, storedHash, salt) => {
+    const calculated = Buffer.from(hashPassword(password, salt), 'hex')
+    const stored = Buffer.from(storedHash, 'hex')
+    return calculated.length === stored.length && timingSafeEqual(calculated, stored)
+  }
+
+  ipcMain.handle('auth:estado', () => {
+    const usuario = db.prepare('SELECT usuario FROM usuarios ORDER BY id ASC LIMIT 1').get()
+    return { configured: Boolean(usuario), usuario: usuario?.usuario || '' }
+  })
+
+  ipcMain.handle('auth:registrar', (_e, { usuario, password }) => {
+    const cleanUser = String(usuario || '').trim()
+    const cleanPassword = String(password || '')
+
+    if (!cleanUser) throw new Error('Escribe un nombre de usuario')
+    if (cleanPassword.length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres')
+
+    const existente = db.prepare('SELECT id FROM usuarios LIMIT 1').get()
+    if (existente) throw new Error('Ya existe un usuario configurado')
+
+    const salt = randomBytes(16).toString('hex')
+    const passwordHash = hashPassword(cleanPassword, salt)
+    const recoveryKey = generateRecoveryKey()
+    const recoverySalt = randomBytes(16).toString('hex')
+    const recoveryHash = hashPassword(recoveryKey, recoverySalt)
+
+    db.prepare(
+      'INSERT INTO usuarios (usuario, password_hash, password_salt, recovery_hash, recovery_salt, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(cleanUser, passwordHash, salt, recoveryHash, recoverySalt, hoy())
+
+    return { success: true, usuario: cleanUser, recoveryKey }
+  })
+
+  ipcMain.handle('auth:login', (_e, { usuario, password }) => {
+    const cleanUser = String(usuario || '').trim()
+    const cleanPassword = String(password || '')
+    const account = db
+      .prepare('SELECT usuario, password_hash, password_salt FROM usuarios WHERE usuario = ?')
+      .get(cleanUser)
+
+    if (!account || !passwordsMatch(cleanPassword, account.password_hash, account.password_salt)) {
+      throw new Error('Usuario o contraseña incorrectos')
+    }
+
+    return { success: true, usuario: account.usuario }
+  })
+
+  ipcMain.handle('auth:recuperar', (_e, { usuario, recoveryKey, password }) => {
+    const cleanUser = String(usuario || '').trim()
+    const cleanRecovery = String(recoveryKey || '')
+      .trim()
+      .toUpperCase()
+    const cleanPassword = String(password || '')
+
+    if (!cleanUser || !cleanRecovery) {
+      throw new Error('Completa usuario y clave de recuperación')
+    }
+    if (cleanPassword.length < 4) {
+      throw new Error('La nueva contraseña debe tener al menos 4 caracteres')
+    }
+
+    const account = db
+      .prepare('SELECT id, recovery_hash, recovery_salt FROM usuarios WHERE usuario = ?')
+      .get(cleanUser)
+
+    if (
+      !account?.recovery_hash ||
+      !passwordsMatch(cleanRecovery, account.recovery_hash, account.recovery_salt)
+    ) {
+      throw new Error('Usuario o clave de recuperación incorrectos')
+    }
+
+    const passwordSalt = randomBytes(16).toString('hex')
+    const passwordHash = hashPassword(cleanPassword, passwordSalt)
+    const newRecoveryKey = generateRecoveryKey()
+    const newRecoverySalt = randomBytes(16).toString('hex')
+    const newRecoveryHash = hashPassword(newRecoveryKey, newRecoverySalt)
+
+    db.prepare(
+      'UPDATE usuarios SET password_hash = ?, password_salt = ?, recovery_hash = ?, recovery_salt = ? WHERE id = ?'
+    ).run(passwordHash, passwordSalt, newRecoveryHash, newRecoverySalt, account.id)
+
+    return { success: true, recoveryKey: newRecoveryKey }
+  })
+
+  ipcMain.handle('auth:perfil', () => {
+    const account = db.prepare(
+      'SELECT usuario, created_at FROM usuarios ORDER BY id ASC LIMIT 1'
+    ).get()
+
+    return account
+      ? {
+          usuario: account.usuario,
+          createdAt: account.created_at,
+          tieneClaveRecuperacion: Boolean(
+            db.prepare('SELECT recovery_hash FROM usuarios WHERE id = (SELECT id FROM usuarios LIMIT 1)').get()?.recovery_hash
+          )
+        }
+      : null
+  })
+
+  ipcMain.handle('auth:cambiarPassword', (_e, { usuarioActual, passwordActual, passwordNueva }) => {
+    const account = db.prepare(
+      'SELECT id, usuario, password_hash, password_salt FROM usuarios LIMIT 1'
+    ).get()
+
+    if (!account) throw new Error('Usuario no encontrado')
+
+    if (String(usuarioActual || '') !== account.usuario) {
+      throw new Error('La sesión no corresponde al usuario configurado')
+    }
+
+    if (!passwordsMatch(String(passwordActual || ''), account.password_hash, account.password_salt)) {
+      throw new Error('La contraseña actual es incorrecta')
+    }
+
+    if (String(passwordNueva || '').length < 4) {
+      throw new Error('La nueva contraseña debe tener al menos 4 caracteres')
+    }
+
+    const passwordSalt = randomBytes(16).toString('hex')
+    const passwordHash = hashPassword(passwordNueva, passwordSalt)
+
+    db.prepare('UPDATE usuarios SET password_hash = ?, password_salt = ? WHERE id = ?')
+      .run(passwordHash, passwordSalt, account.id)
+
+    return { success: true }
+  })
+
+  ipcMain.handle('auth:nuevaClaveRecuperacion', (_e, { usuarioActual, passwordActual }) => {
+    const account = db.prepare(
+      'SELECT id, usuario, password_hash, password_salt FROM usuarios LIMIT 1'
+    ).get()
+
+    if (!account) throw new Error('Usuario no encontrado')
+
+    if (String(usuarioActual || '') !== account.usuario) {
+      throw new Error('La sesión no corresponde al usuario configurado')
+    }
+
+    if (!passwordsMatch(String(passwordActual || ''), account.password_hash, account.password_salt)) {
+      throw new Error('La contraseña actual es incorrecta')
+    }
+
+    const recoveryKey = generateRecoveryKey()
+    const recoverySalt = randomBytes(16).toString('hex')
+    const recoveryHash = hashPassword(recoveryKey, recoverySalt)
+
+    db.prepare('UPDATE usuarios SET recovery_hash = ?, recovery_salt = ? WHERE id = ?')
+      .run(recoveryHash, recoverySalt, account.id)
+
+    return { recoveryKey }
+  })
+
+  ipcMain.handle('productos:imagen', (_e, { imagePath }) => {
+    try {
+      const buffer = readFileSync(String(imagePath || ''))
+      const extension = extname(String(imagePath || '')).slice(1).toLowerCase()
+      const mimeTypes = {
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        webp: 'image/webp',
+        gif: 'image/gif'
+      }
+      return `data:${mimeTypes[extension] || 'application/octet-stream'};base64,${buffer.toString('base64')}`
+    } catch {
+      return ''
+    }
+  })
 }

@@ -39,6 +39,16 @@ export function initDb() {
     seen.add(cleanSku)
   }
 
+  const userColumns = db.prepare('PRAGMA table_info(usuarios)').all()
+  if (userColumns.length > 0) {
+    if (!userColumns.some((column) => column.name === 'recovery_hash')) {
+      db.exec('ALTER TABLE usuarios ADD COLUMN recovery_hash TEXT')
+    }
+    if (!userColumns.some((column) => column.name === 'recovery_salt')) {
+      db.exec('ALTER TABLE usuarios ADD COLUMN recovery_salt TEXT')
+    }
+  }
+
   return db
 }
 

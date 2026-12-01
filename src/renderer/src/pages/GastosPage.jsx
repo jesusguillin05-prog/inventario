@@ -1,6 +1,11 @@
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
-import { formatMoney, normalizeInputValue } from '../utils/format'
+import {
+  formatMoney,
+  formatMoneyInput,
+  normalizeInputValue,
+  parseMoneyInput
+} from '../utils/format'
 
 export default function GastosPage({ expenseForm, setExpenseForm, handleExpenseSubmit, gastos }) {
   return (
@@ -37,11 +42,14 @@ export default function GastosPage({ expenseForm, setExpenseForm, handleExpenseS
           <label>
             Monto
             <input
-              type="number"
-              min="0"
-              value={normalizeInputValue(expenseForm.monto)}
+              type="text"
+              inputMode="numeric"
+              value={formatMoneyInput(expenseForm.monto)}
               onChange={(event) =>
-                setExpenseForm((current) => ({ ...current, monto: event.target.value }))
+                setExpenseForm((current) => ({
+                  ...current,
+                  monto: parseMoneyInput(event.target.value)
+                }))
               }
             />
           </label>

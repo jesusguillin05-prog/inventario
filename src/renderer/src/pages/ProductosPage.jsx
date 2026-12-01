@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
 import { formatMoney, normalizeInputValue } from '../utils/format'
@@ -33,6 +33,8 @@ export default function ProductosPage({
   parseMoneyInput
 }) {
   const [isProductModalOpen, setIsProductModalOpen] = useState(false)
+  const [productViewMode, setProductViewMode] = useState('grid')
+  const [localImageSources, setLocalImageSources] = useState({})
 
   const getImageSource = (imagePath) => {
     if (!imagePath) return ''
@@ -40,24 +42,32 @@ export default function ProductosPage({
     const value = String(imagePath).trim()
     if (!value) return ''
 
-    if (
-      value.startsWith('data:') ||
-      value.startsWith('http://') ||
-      value.startsWith('https://') ||
-      value.startsWith('file://') ||
-      value.startsWith('blob:')
-    ) {
+    if (value.startsWith('data:')) return value
+
+    if (localImageSources[value]) return localImageSources[value]
+
+    if (value.startsWith('app-image://')) {
+      try {
+        return localImageSources[decodeURIComponent(value.replace('app-image://', ''))] || ''
+      } catch {
+        return ''
+      }
+    }
+
+    if (value.startsWith('file://')) {
+      try {
+        const normalized = decodeURI(value.replace(/^file:\/\/\/ ?/, ''))
+        return localImageSources[normalized] || localImageSources[value] || ''
+      } catch {
+        return ''
+      }
+    }
+
+    if (value.startsWith('http://') || value.startsWith('https://') || value.startsWith('blob:')) {
       return value
     }
 
-    const normalizedPath = value.replace(/\\/g, '/')
-    const encodedPath = encodeURI(normalizedPath).replace(/#/g, '%23')
-
-    if (/^[A-Za-z]:\//.test(normalizedPath)) {
-      return `file:///${encodedPath}`
-    }
-
-    return `file://${encodedPath.startsWith('/') ? encodedPath : `/${encodedPath}`}`
+    return localImageSources[value] || ''
   }
 
   const openCreateProductModal = () => {
@@ -106,9 +116,25 @@ export default function ProductosPage({
         />
       </label>
 
+      <label>
+        Tipo de costo
+        <select
+          value={productForm.costo_modo || 'unit'}
+          onChange={(event) =>
+            setProductForm((current) => ({
+              ...current,
+              costo_modo: event.target.value
+            }))
+          }
+        >
+          <option value="unit">Costo unitario</option>
+          <option value="lot">Costo del lote</option>
+        </select>
+      </label>
+
       <div className="field-row two-col">
         <label>
-          Costo del lote
+          {productForm.costo_modo === 'lot' ? 'Costo del lote' : 'Costo unitario'}
           <input
             type="text"
             inputMode="numeric"
@@ -191,6 +217,59 @@ export default function ProductosPage({
     </>
   )
 
+  useEffect(() => {
+    const localPaths = new Set()
+
+    const resolvePhysicalPath = (imagePath) => {
+      const value = String(imagePath || '').trim()
+      if (!value) return ''
+      if (value.startsWith('app-image://')) {
+        return decodeURIComponent(value.replace('app-image://', ''))
+      }
+      if (value.startsWith('file:///')) {
+        return decodeURI(value.replace(/^file:\/\/\//, '').replace(/\//g, '\\'))
+      }
+      if (value.startsWith('file://')) {
+        return decodeURI(value.replace(/^file:\/\//, ''))
+      }
+      if (/^[A-Za-z]:[\\/]/.test(value)) return value
+      return ''
+    }
+
+    const addPhysicalPath = (imagePath) => {
+      const physicalPath = resolvePhysicalPath(imagePath)
+      if (physicalPath) localPaths.add(physicalPath)
+    }
+
+    if (productForm.imagen) addPhysicalPath(productForm.imagen)
+    productosPorCategoria.forEach((producto) => {
+      if (producto.imagen) addPhysicalPath(producto.imagen)
+    })
+
+    localPaths.forEach(async (imagePath) => {
+      if (localImageSources[imagePath]) return
+      try {
+        const dataUrl = await window.api.productos.imagen({ imagePath })
+        if (dataUrl) {
+          setLocalImageSources((current) => {
+            const updated = { ...current, [imagePath]: dataUrl }
+            if (productForm.imagen) {
+              updated[String(productForm.imagen)] = dataUrl
+            }
+            productosPorCategoria.forEach((producto) => {
+              if (producto.imagen && resolvePhysicalPath(producto.imagen) === imagePath) {
+                updated[String(producto.imagen)] = dataUrl
+              }
+            })
+            return updated
+          })
+        }
+      } catch {
+        // Mantener el placeholder si la imagen no existe
+      }
+    })
+  }, [productForm.imagen, productosPorCategoria, localImageSources])
+
   return (
     <Panel>
       <div className="panel-header products-header">
@@ -260,6 +339,38 @@ export default function ProductosPage({
             </button>
           </div>
 
+          <div className="view-toggle" aria-label="Modo de vista">
+            <span>Vista:</span>
+            <button
+              type="button"
+              className={productViewMode === 'grid' ? 'view-toggle-btn active' : 'view-toggle-btn'}
+              onClick={() => setProductViewMode('grid')}
+              aria-label="Vista en cuadrícula"
+              title="Cuadrícula"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <rect x="14" y="14" width="7" height="7" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={productViewMode === 'list' ? 'view-toggle-btn active' : 'view-toggle-btn'}
+              onClick={() => setProductViewMode('list')}
+              aria-label="Vista en lista"
+              title="Lista"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 6h13M8 12h13M8 18h13" />
+                <rect x="3" y="4" width="2" height="2" rx="0.5" />
+                <rect x="3" y="10" width="2" height="2" rx="0.5" />
+                <rect x="3" y="16" width="2" height="2" rx="0.5" />
+              </svg>
+            </button>
+          </div>
+
           <div className="product-layout">
             <div className="list-panel">
               <div className="list-panel-header">
@@ -292,100 +403,85 @@ export default function ProductosPage({
                 )}
               </div>
 
-              <table>
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th>Stock</th>
-                    <th>Costo</th>
-                    <th>Precio</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {productosPorCategoria.length ? (
-                    productosPorCategoria.map((producto) => (
-                      <tr key={producto.id}>
-                        <td>
-                          <div className="product-name-cell">
-                            {producto.imagen ? (
-                              <img
-                                src={getImageSource(producto.imagen)}
-                                alt={producto.nombre}
-                                className="mini-product-image"
-                              />
-                            ) : null}
-                            <div>
-                              {producto.nombre}
-                              {Number(producto.activo) !== 1 ? (
-                                <span className="badge">Inactivo</span>
-                              ) : null}
-                            </div>
+              <div
+                className={
+                  productViewMode === 'list'
+                    ? 'product-card-grid product-list-view'
+                    : 'product-card-grid'
+                }
+              >
+                {productosPorCategoria.length ? (
+                  productosPorCategoria.map((producto) => (
+                    <article className="product-card" key={producto.id}>
+                      <div className="product-card-image">
+                        {producto.imagen ? (
+                          <img src={getImageSource(producto.imagen)} alt={producto.nombre} />
+                        ) : (
+                          <div className="product-card-placeholder" aria-label="Sin imagen">
+                            <span>Sin imagen</span>
                           </div>
-                        </td>
-                        <td>{producto.stock}</td>
-                        <td>{formatMoney(producto.costo)}</td>
-                        <td>{formatMoney(producto.precio)}</td>
-                        <td>
-                          <div className="inline-actions nowrap">
-                            <button
-                              type="button"
-                              className="secondary-btn small-btn"
-                              onClick={() => openEditProductModal(producto)}
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              className="secondary-btn small-btn"
-                              onClick={() =>
-                                handleToggleProduct(
-                                  producto.id,
-                                  Number(producto.activo) === 1 ? 0 : 1
-                                )
-                              }
-                            >
-                              {Number(producto.activo) === 1 ? 'Desactivar' : 'Activar'}
-                            </button>
-                            {pendingDelete === `producto:${producto.id}` ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="secondary-btn danger-btn small-btn"
-                                  onClick={() => handleDeleteProduct(producto)}
-                                >
-                                  Confirmar
-                                </button>
-                                <button
-                                  type="button"
-                                  className="secondary-btn small-btn"
-                                  onClick={() => setPendingDelete(null)}
-                                >
-                                  Cancelar
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                className="secondary-btn danger-btn small-btn"
-                                onClick={() => handleDeleteProduct(producto)}
-                              >
-                                Eliminar
-                              </button>
-                            )}
+                        )}
+                        {Number(producto.activo) !== 1 && (
+                          <span className="product-card-status">Inactivo</span>
+                        )}
+                      </div>
+
+                      <div className="product-card-body">
+                        <h4 className="product-card-title">{producto.nombre}</h4>
+
+                        <div className="product-card-details">
+                          <div>
+                            <span>Stock</span>
+                            <strong>{producto.stock}</strong>
                           </div>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan="5" className="empty-cell">
-                        No hay productos para esta búsqueda o categoría.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                          <div>
+                            <span>Costo</span>
+                            <strong>{formatMoney(producto.costo)}</strong>
+                          </div>
+                        </div>
+
+                        <div className="product-card-price">
+                          <span>Precio</span>
+                          <strong>{formatMoney(producto.precio)}</strong>
+                        </div>
+
+                        <div className="product-card-actions">
+                          <button
+                            type="button"
+                            className="secondary-btn small-btn"
+                            onClick={() => openEditProductModal(producto)}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-btn small-btn"
+                            onClick={() =>
+                              handleToggleProduct(
+                                producto.id,
+                                Number(producto.activo) === 1 ? 0 : 1
+                              )
+                            }
+                          >
+                            {Number(producto.activo) === 1 ? 'Desactivar' : 'Activar'}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-btn danger-btn small-btn"
+                            onClick={() => handleDeleteProduct(producto)}
+                          >
+                            Eliminar
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <div className="product-grid-empty">
+                    No hay productos para esta búsqueda o categoría.
+                  </div>
+                )}
+              </div>
             </div>
 
             {isProductModalOpen && (
@@ -466,7 +562,8 @@ ProductosPage.propTypes = {
     precio: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     stock_minimo: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     stock_inicial: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
-    imagen: PropTypes.string
+    imagen: PropTypes.string,
+    costo_modo: PropTypes.oneOf(['unit', 'lot'])
   }).isRequired,
   setProductForm: PropTypes.func.isRequired,
   emptyProductForm: PropTypes.shape({

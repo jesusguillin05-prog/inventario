@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld('electron', {
 })
 
 contextBridge.exposeInMainWorld('api', {
+  auth: {
+    estado: invoke('auth:estado'),
+    registrar: invoke('auth:registrar'),
+    login: invoke('auth:login'),
+    recuperar: invoke('auth:recuperar'),
+    perfil: invoke('auth:perfil'),
+    cambiarPassword: invoke('auth:cambiarPassword'),
+    nuevaClaveRecuperacion: invoke('auth:nuevaClaveRecuperacion')
+  },
   categorias: {
     listar: invoke('categorias:listar'),
     crear: invoke('categorias:crear'),
@@ -23,6 +32,7 @@ contextBridge.exposeInMainWorld('api', {
   productos: {
     listar: invoke('productos:listar'),
     guardarImagen: invoke('productos:guardarImagen'),
+    imagen: invoke('productos:imagen'),
     crear: invoke('productos:crear'),
     actualizar: invoke('productos:actualizar'),
     toggle: invoke('productos:toggle'),

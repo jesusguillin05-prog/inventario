@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
-import { formatMoney, normalizeInputValue } from '../utils/format'
+import {
+  formatMoney,
+  formatMoneyInput,
+  normalizeInputValue,
+  parseMoneyInput
+} from '../utils/format'
 
 export default function VentasPage({
   productosActivos,
@@ -114,13 +119,13 @@ export default function VentasPage({
             <label>
               Precio de venta
               <input
-                type="number"
-                min="0"
-                value={normalizeInputValue(saleForm.precio_unitario)}
+                type="text"
+                inputMode="numeric"
+                value={formatMoneyInput(saleForm.precio_unitario)}
                 onChange={(event) =>
                   setSaleForm((current) => ({
                     ...current,
-                    precio_unitario: event.target.value
+                    precio_unitario: parseMoneyInput(event.target.value)
                   }))
                 }
               />

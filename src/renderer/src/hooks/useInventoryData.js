@@ -14,6 +14,7 @@ import {
 export const emptyProductForm = {
   nombre: '',
   costo: '',
+  costo_modo: 'unit',
   precio: '',
   stock_minimo: '',
   stock_inicial: '',
@@ -29,7 +30,8 @@ export const emptySaleForm = {
 export const emptyPurchaseForm = {
   producto_id: '',
   cantidad: 1,
-  costo_unitario: ''
+  costo_unitario: '',
+  costo_modo: 'unitario'
 }
 
 export const emptyExpenseForm = {
@@ -166,13 +168,21 @@ export function useInventoryData() {
   }
 
   const handleEditProduct = (producto) => {
+    const costo =
+      Number(producto.costo ?? 0) > 0 && Number(producto.stock ?? 0) > 0
+        ? Math.round(Number(producto.costo) / Number(producto.stock))
+        : Number(producto.costo ?? 0)
+
     setProductForm({
       id: String(producto.id),
       nombre: producto.nombre || '',
-      costo: producto.costo ?? '',
+      costo,
+      costo_modo: 'unit',
+      costo_total: Number(producto.costo ?? 0),
       precio: producto.precio ?? '',
       stock_minimo: producto.stock_minimo ?? '',
       stock_inicial: '',
+      stock_actual: Number(producto.stock ?? 0),
       imagen: producto.imagen || ''
     })
     setSelectedCategoryId(String(producto.categoria_id ?? selectedCategoryForProducts))
@@ -217,22 +227,27 @@ export function useInventoryData() {
     setTimeout(() => setPendingDelete((actual) => (actual === key ? null : actual)), 4000)
   }
 
-  const handleDeleteProduct = async (producto) => {
-    const key = `producto:${producto.id}`
-    if (pendingDelete !== key) {
-      askToDelete(key)
-      return
-    }
-
-    try {
-      await window.api.productos.eliminar({ id: producto.id })
-      setStatus('Producto eliminado')
-      if (String(productForm.id) === String(producto.id)) setProductForm(emptyProductForm)
-    } catch (error) {
-      setStatus(errorMessage(error, 'No se pudo eliminar el producto'))
-    }
-    setPendingDelete(null)
-    await loadData()
+  const handleDeleteProduct = (producto) => {
+    setConfirmation({
+      title: 'Eliminar producto',
+      message: `¿Seguro que deseas eliminar “${producto.nombre}”? Esta acción no se puede deshacer.`,
+      onConfirm: async () => {
+        try {
+          await window.api.productos.eliminar({ id: producto.id })
+          setStatus('Producto eliminado')
+          if (String(productForm.id) === String(producto.id)) setProductForm(emptyProductForm)
+          await loadData()
+        } catch (error) {
+          setStatus(errorMessage(error, 'No se pudo eliminar el producto'))
+        }
+        setConfirmation(null)
+        setPendingDelete(null)
+      },
+      onCancel: () => {
+        setConfirmation(null)
+        setPendingDelete(null)
+      }
+    })
   }
 
   const handleDeleteCategory = async () => {
@@ -262,14 +277,25 @@ export function useInventoryData() {
     }
 
     const stockInicial = Number(productForm.stock_inicial || 0)
-    const costoLote = Number(productForm.costo || 0)
+    const stockActual = Number(productForm.stock_actual || 0)
+    const costoIngresado = Number(productForm.costo || 0)
+    const costoUnitario =
+      productForm.costo_modo === 'lot' && stockInicial > 0
+        ? Math.round(costoIngresado / stockInicial)
+        : costoIngresado
+    const costoAlmacenado = productForm.id
+      ? costoIngresado * stockActual
+      : productForm.costo_modo === 'lot'
+        ? costoIngresado
+        : costoIngresado * stockInicial
     const precioUnitario = Number(productForm.precio || 0)
 
     const payload = {
       id: productForm.id ? Number(productForm.id) : null,
       nombre: productForm.nombre.trim(),
       categoria_id: Number(selectedCategoryId),
-      costo: costoLote,
+      costo: costoAlmacenado,
+      costo_unitario: costoUnitario,
       precio: precioUnitario,
       stock_minimo: Number(productForm.stock_minimo || 0),
       stock_inicial: productForm.id ? 0 : stockInicial,
@@ -456,13 +482,20 @@ export function useInventoryData() {
     }
 
     const cantidad = Number(purchaseForm.cantidad)
-    const costoLote = Number(purchaseForm.costo_unitario || 0)
+    const costoIngresado = Number(purchaseForm.costo_unitario || 0)
     if (!Number.isInteger(cantidad) || cantidad <= 0) {
       setStatus('La cantidad debe ser un número entero mayor a 0')
       return
     }
-    if (costoLote <= 0) {
-      setStatus('El costo del lote debe ser mayor a cero')
+
+    const costoUnitario =
+      purchaseForm.costo_modo === 'lote' ? costoIngresado / cantidad : costoIngresado
+    if (!Number.isFinite(costoUnitario) || costoUnitario <= 0) {
+      setStatus(
+        purchaseForm.costo_modo === 'lote'
+          ? 'El costo del lote debe ser mayor a cero'
+          : 'El costo unitario debe ser mayor a cero'
+      )
       return
     }
 
@@ -471,7 +504,7 @@ export function useInventoryData() {
       if (existing) {
         return current.map((item) =>
           String(item.producto_id) === String(producto.id)
-            ? { ...item, cantidad: item.cantidad + cantidad, costo_unitario: costoLote }
+            ? { ...item, cantidad: item.cantidad + cantidad, costo_unitario: costoUnitario }
             : item
         )
       }
@@ -482,7 +515,7 @@ export function useInventoryData() {
           producto_id: Number(producto.id),
           nombre: producto.nombre,
           cantidad,
-          costo_unitario: costoLote
+          costo_unitario: costoUnitario
         }
       ]
     })

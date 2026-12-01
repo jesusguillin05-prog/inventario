@@ -1,10 +1,11 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, protocol } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { initDb } from './db.js'
 import { getProductImagesDirectory } from './productImageStorage.js'
 import { registerIpc } from './ipc.js'
+import { readFileSync } from 'node:fs'
 
 // Evita abrir dos copias de la app al mismo tiempo (dos procesos sobre la misma BD => "database is locked")
 if (!app.requestSingleInstanceLock()) {
@@ -71,6 +72,27 @@ app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+
+  protocol.handle('app-image', (request) => {
+    try {
+      const encodedPath = request.url.replace('app-image://', '')
+      const filePath = decodeURIComponent(encodedPath)
+      const bytes = readFileSync(filePath)
+      const extension = filePath.split('.').pop()?.toLowerCase()
+      const mimeTypes = {
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        webp: 'image/webp',
+        gif: 'image/gif'
+      }
+      return new Response(bytes, {
+        headers: { 'Content-Type': mimeTypes[extension] || 'application/octet-stream' }
+      })
+    } catch {
+      return new Response('', { status: 404 })
+    }
+  })
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -84,3 +106,7 @@ app.on('window-all-closed', () => {
 
 // In this file you can include the rest of your app's specific main process
 // code. You can also put them in separate files and require them here.
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app-image', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])

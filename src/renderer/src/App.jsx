@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import PageHeader from './components/PageHeader'
 import Toast from './components/Toast'
 import { useInventoryData, emptyProductForm } from './hooks/useInventoryData'
@@ -10,6 +10,8 @@ import ProductosPage from './pages/ProductosPage'
 import ReportesPage from './pages/ReportesPage'
 import VentasPage from './pages/VentasPage'
 import { monthLabel, thisMonth, today, looksLikeError } from './utils/format'
+import LoginPage from './pages/LoginPage'
+import PerfilPage from './pages/PerfilPage'
 
 const PAGE_TITLES = {
   dashboard: { title: 'Resumen', subtitle: 'Cómo va tu negocio' },
@@ -18,7 +20,8 @@ const PAGE_TITLES = {
   compras: { title: 'Compras', subtitle: 'Entradas de mercancía y ajustes de stock' },
   gastos: { title: 'Gastos', subtitle: 'Gastos operativos del negocio' },
   reportes: { title: 'Reportes', subtitle: 'Balance mensual y productos más vendidos' },
-  configuracion: { title: 'Configuración', subtitle: 'Nombre, logo y colores' }
+  configuracion: { title: 'Configuración', subtitle: 'Nombre, logo y colores' },
+  perfil: { title: 'Perfil', subtitle: 'Cuenta y seguridad' }
 }
 
 const NAV_ITEMS = [
@@ -28,10 +31,15 @@ const NAV_ITEMS = [
   ['compras', 'Compras'],
   ['gastos', 'Gastos'],
   ['reportes', 'Reportes'],
-  ['configuracion', 'Configuración']
+  ['configuracion', 'Configuración'],
+  ['perfil', 'Perfil']
 ]
 
 function App() {
+  const [authChecked, setAuthChecked] = useState(false)
+  const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [authConfigured, setAuthConfigured] = useState(false)
+  const [authenticatedUser, setAuthenticatedUser] = useState('')
   const {
     tab,
     setTab,
@@ -123,6 +131,39 @@ function App() {
           : `${page.subtitle} · ${monthLabel(reportMonth)}`
         : page.subtitle
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const estado = await window.api.auth.estado()
+        setAuthConfigured(Boolean(estado.configured))
+      } finally {
+        setAuthChecked(true)
+      }
+    }
+    checkAuth()
+  }, [])
+
+  if (!authChecked) {
+    return (
+      <main className="login-screen">
+        <div className="login-loading">Cargando...</div>
+      </main>
+    )
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <LoginPage
+        branding={branding}
+        initialMode={authConfigured ? 'login' : 'register'}
+        onLogin={(usuario) => {
+          setAuthenticatedUser(usuario)
+          setIsAuthenticated(true)
+        }}
+      />
+    )
+  }
 
   return (
     <div className="app-shell">
@@ -335,6 +376,16 @@ function App() {
               setBranding={setBranding}
               handleLogoUpload={handleLogoUpload}
               handleResetBranding={handleResetBranding}
+            />
+          )}
+
+          {tab === 'perfil' && (
+            <PerfilPage
+              usuarioActual={authenticatedUser}
+              onLogout={() => {
+                setIsAuthenticated(false)
+                setAuthenticatedUser('')
+              }}
             />
           )}
         </div>

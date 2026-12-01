@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
-import { formatMoney, normalizeInputValue } from '../utils/format'
+import {
+  formatMoney,
+  formatMoneyInput,
+  normalizeInputValue,
+  parseMoneyInput
+} from '../utils/format'
 
 export default function ComprasPage({
   productosActivos,
@@ -108,6 +113,23 @@ export default function ComprasPage({
             <div className="empty-note">No hay productos activos en esta categoría.</div>
           )}
 
+          <label>
+            Forma de costo
+            <select
+              value={purchaseForm.costo_modo || 'unitario'}
+              onChange={(event) =>
+                setPurchaseForm((current) => ({
+                  ...current,
+                  costo_modo: event.target.value,
+                  costo_unitario: ''
+                }))
+              }
+            >
+              <option value="unitario">Costo unitario</option>
+              <option value="lote">Costo del lote</option>
+            </select>
+          </label>
+
           <div className="field-row two-col">
             <label>
               Cantidad
@@ -124,15 +146,15 @@ export default function ComprasPage({
               />
             </label>
             <label>
-              Costo del lote
+              {purchaseForm.costo_modo === 'lote' ? 'Costo del lote' : 'Costo unitario'}
               <input
-                type="number"
-                min="0"
-                value={normalizeInputValue(purchaseForm.costo_unitario)}
+                type="text"
+                inputMode="numeric"
+                value={formatMoneyInput(purchaseForm.costo_unitario)}
                 onChange={(event) =>
                   setPurchaseForm((current) => ({
                     ...current,
-                    costo_unitario: event.target.value
+                    costo_unitario: parseMoneyInput(event.target.value)
                   }))
                 }
               />
@@ -343,7 +365,8 @@ ComprasPage.propTypes = {
     producto_id: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     cantidad: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     costo_unitario: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
-    nota: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
+    nota: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    costo_modo: PropTypes.oneOf(['unitario', 'lote'])
   }).isRequired,
   setPurchaseForm: PropTypes.func.isRequired,
   addToPurchaseCart: PropTypes.func.isRequired,

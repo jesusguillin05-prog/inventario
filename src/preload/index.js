@@ -41,11 +41,14 @@ contextBridge.exposeInMainWorld('api', {
   ventas: {
     crear: invoke('ventas:crear'),
     listar: invoke('ventas:listar'),
-    eliminar: invoke('ventas:eliminar')
+    eliminar: invoke('ventas:eliminarItem'),
+    eliminarItem: invoke('ventas:eliminarItem'),
+    anular: invoke('ventas:anular')
   },
   compras: {
     crear: invoke('compras:crear'),
-    eliminar: invoke('compras:eliminar')
+    eliminar: invoke('compras:eliminar'),
+    eliminarItem: invoke('compras:eliminarItem')
   },
   inventario: { ajustar: invoke('inventario:ajustar') },
   gastos: { crear: invoke('gastos:crear'), listar: invoke('gastos:listar') },

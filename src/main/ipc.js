@@ -87,14 +87,18 @@ export function registerIpc() {
     try {
       const info = db
         .prepare(
-          `INSERT INTO productos (sku, nombre, categoria_id, costo, precio, stock_minimo, imagen, activo)
-         VALUES (@sku, @nombre, @categoria_id, @costo, @precio, @stock_minimo, @imagen, 1)`
+          `INSERT INTO productos (sku, nombre, categoria_id, costo, costo_unitario, modo_costo, ultimo_costo_lote, ultimo_cantidad_lote, precio, stock_minimo, imagen, activo)
+         VALUES (@sku, @nombre, @categoria_id, @costo, @costo_unitario, @modo_costo, @ultimo_costo_lote, @ultimo_cantidad_lote, @precio, @stock_minimo, @imagen, 1)`
         )
         .run({
           sku: skuNormalizado,
           nombre,
           categoria_id: payload.categoria_id ?? null,
           costo: Number(payload.costo || 0),
+          costo_unitario: Number(payload.costo_unitario ?? 0),
+          modo_costo: payload.modo_costo === 'lote' ? 'lote' : 'unitario',
+          ultimo_costo_lote: Number(payload.ultimo_costo_lote ?? 0),
+          ultimo_cantidad_lote: Number(payload.ultimo_cantidad_lote ?? 0),
           precio: Number(payload.precio || 0),
           stock_minimo: Number(payload.stock_minimo || 0),
           imagen
@@ -207,7 +211,7 @@ export function registerIpc() {
   })
   ipcMain.handle('ventas:crear', (_e, data) => crearVenta(data))
 
-  const eliminarVenta = transaction((ventaItemId) => {
+  const eliminarVentaItem = transaction((ventaItemId) => {
     const item = db
       .prepare(
         `SELECT vi.id AS item_id, vi.venta_id, vi.producto_id, vi.cantidad, vi.costo_unitario, v.fecha
@@ -217,51 +221,10 @@ export function registerIpc() {
       )
       .get(ventaItemId)
 
-    if (!item) {
-      const venta = db
-        .prepare(
-          `SELECT vi.id AS item_id, vi.venta_id, vi.producto_id, vi.cantidad, vi.costo_unitario, v.fecha
-           FROM venta_items vi
-           JOIN ventas v ON v.id = vi.venta_id
-           WHERE vi.venta_id = ?`
-        )
-        .all(ventaItemId)
-
-      if (!venta.length) throw new Error('Venta no encontrada')
-
-      for (const row of venta) {
-        db.prepare(
-          `UPDATE productos
-           SET costo = MAX(0, costo + ?)
-           WHERE id = ?`
-        ).run(Number(row.cantidad || 0) * Number(row.costo_unitario || 0), row.producto_id)
-
-        db.prepare(
-          `INSERT INTO movimientos (producto_id, tipo, cantidad, costo_unitario, fecha, referencia, nota)
-           VALUES (?, 'entrada', ?, ?, ?, ?, 'Anulación de venta')`
-        ).run(
-          row.producto_id,
-          Number(row.cantidad || 0),
-          Number(row.costo_unitario || 0),
-          row.fecha,
-          `venta:${row.venta_id}:item:${row.item_id}`
-        )
-      }
-
-      db.prepare('DELETE FROM movimientos WHERE referencia LIKE ?').run(
-        `venta:${ventaItemId}:item:%`
-      )
-      db.prepare('DELETE FROM venta_items WHERE venta_id = ?').run(ventaItemId)
-      const info = db.prepare('DELETE FROM ventas WHERE id = ?').run(ventaItemId)
-
-      if (info.changes === 0) throw new Error('Venta no encontrada')
-      return ventaItemId
-    }
+    if (!item) throw new Error('Producto de venta no encontrado')
 
     db.prepare(
-      `UPDATE productos
-       SET costo = MAX(0, costo + ?)
-       WHERE id = ?`
+      `UPDATE productos SET costo = MAX(0, costo + ?) WHERE id = ?`
     ).run(Number(item.cantidad || 0) * Number(item.costo_unitario || 0), item.producto_id)
 
     db.prepare(
@@ -291,7 +254,47 @@ export function registerIpc() {
 
     return item.item_id
   })
-  ipcMain.handle('ventas:eliminar', (_e, { id }) => eliminarVenta(Number(id)))
+  ipcMain.handle('ventas:eliminarItem', (_e, { id }) => eliminarVentaItem(Number(id)))
+
+  const anularVenta = transaction((ventaId) => {
+    const venta = db
+      .prepare(
+        `SELECT vi.id AS item_id, vi.venta_id, vi.producto_id, vi.cantidad, vi.costo_unitario, v.fecha
+         FROM venta_items vi
+         JOIN ventas v ON v.id = vi.venta_id
+         WHERE vi.venta_id = ?`
+      )
+      .all(ventaId)
+
+    if (!venta.length) throw new Error('Venta no encontrada')
+
+    for (const row of venta) {
+      db.prepare('UPDATE productos SET costo = MAX(0, costo + ?) WHERE id = ?').run(
+        Number(row.cantidad || 0) * Number(row.costo_unitario || 0),
+        row.producto_id
+      )
+
+      db.prepare(
+        `INSERT INTO movimientos (producto_id, tipo, cantidad, costo_unitario, fecha, referencia, nota)
+         VALUES (?, 'entrada', ?, ?, ?, ?, 'Anulación de venta')`
+      ).run(
+        row.producto_id,
+        Number(row.cantidad || 0),
+        Number(row.costo_unitario || 0),
+        row.fecha,
+        `venta:${row.venta_id}:item:${row.item_id}`
+      )
+      db.prepare('DELETE FROM movimientos WHERE referencia = ?').run(
+        `venta:${row.venta_id}:item:${row.item_id}`
+      )
+    }
+
+    db.prepare('DELETE FROM venta_items WHERE venta_id = ?').run(ventaId)
+    db.prepare('DELETE FROM ventas WHERE id = ?').run(ventaId)
+    return ventaId
+  })
+
+  ipcMain.handle('ventas:anular', (_e, { id }) => anularVenta(Number(id)))
 
   ipcMain.handle('ventas:listar', (_e, categoriaId = null) => {
     let sql = `
@@ -325,11 +328,16 @@ export function registerIpc() {
       .run(fecha, proveedor_id, 0).lastInsertRowid
 
     const insItem = db.prepare(`INSERT INTO compra_items
-      (compra_id, producto_id, cantidad, costo_unitario) VALUES (?,?,?,?)`)
+      (compra_id, producto_id, cantidad, costo_unitario, modo_costo, costo_lote)
+      VALUES (?,?,?,?,?,?)`)
     const insMov = db.prepare(`INSERT INTO movimientos
       (producto_id, tipo, cantidad, costo_unitario, fecha, referencia) VALUES (?,?,?,?,?,?)`)
-    const updCosto = db.prepare('UPDATE productos SET costo = ? WHERE id = ?')
-    const getProducto = db.prepare('SELECT costo FROM productos WHERE id = ?')
+    const updCosto = db.prepare(`
+      UPDATE productos
+      SET costo = ?, costo_unitario = ?, modo_costo = ?, ultimo_costo_lote = ?, ultimo_cantidad_lote = ?
+      WHERE id = ?
+    `)
+    const getProducto = db.prepare('SELECT costo, costo_unitario, modo_costo FROM productos WHERE id = ?')
 
     for (const it of items) {
       const productoActual = getProducto.get(it.producto_id)
@@ -338,7 +346,16 @@ export function registerIpc() {
       const cantidad = Number(it.cantidad)
       const costoUnitario = Number(it.costo_unitario || 0)
 
-      const itemInfo = insItem.run(compraId, it.producto_id, cantidad, costoUnitario)
+      const modoCosto = it.modo_costo === 'lote' ? 'lote' : 'unitario'
+      const costoLote = modoCosto === 'lote' ? Number(it.costo_lote || 0) : 0
+      const itemInfo = insItem.run(
+        compraId,
+        it.producto_id,
+        cantidad,
+        costoUnitario,
+        modoCosto,
+        costoLote
+      )
       const itemId = Number(itemInfo.lastInsertRowid)
       insMov.run(
         it.producto_id,
@@ -349,8 +366,20 @@ export function registerIpc() {
         `compra:${compraId}:item:${itemId}`
       )
 
-      const nuevoCosto = Number(productoActual.costo || 0) + costoUnitario * cantidad
-      updCosto.run(nuevoCosto, it.producto_id)
+      const nuevoCosto = modoCosto === 'lote'
+        ? Number(productoActual.costo || 0) + costoLote
+        : Number(productoActual.costo || 0) + costoUnitario * cantidad
+      const ultimoCostoLote = modoCosto === 'lote' ? costoLote : 0
+      const ultimaCantidadLote = modoCosto === 'lote' ? cantidad : 0
+      const costoUnitarioGuardado = modoCosto === 'lote' ? 0 : costoUnitario
+      updCosto.run(
+        nuevoCosto,
+        costoUnitarioGuardado,
+        modoCosto,
+        ultimoCostoLote,
+        ultimaCantidadLote,
+        it.producto_id
+      )
     }
 
     reconcilePurchaseTotal(db, compraId)
@@ -358,65 +387,77 @@ export function registerIpc() {
   })
   ipcMain.handle('compras:crear', (_e, data) => crearCompra(data))
 
-  const eliminarCompra = transaction((compraItemId) => {
-    const item = db
-      .prepare(
-        `SELECT ci.id AS item_id, ci.compra_id, ci.producto_id, ci.cantidad, ci.costo_unitario, c.fecha
-         FROM compra_items ci
-         JOIN compras c ON c.id = ci.compra_id
-         WHERE ci.id = ?`
-      )
-      .get(Number(compraItemId))
+  const eliminarCompraItem = transaction((compraItemId) => {
+    const item = db.prepare(`
+      SELECT ci.id AS item_id, ci.compra_id, ci.producto_id, ci.cantidad,
+             ci.costo_unitario, ci.modo_costo, ci.costo_lote
+      FROM compra_items ci
+      WHERE ci.id = ?
+    `).get(compraItemId)
 
-    if (!item) {
-      const rows = db
-        .prepare(
-          `SELECT ci.id AS item_id, ci.compra_id, ci.producto_id, ci.cantidad, ci.costo_unitario, c.fecha
-           FROM compra_items ci
-           JOIN compras c ON c.id = ci.compra_id
-           WHERE ci.compra_id = ?`
-        )
-        .all(Number(compraItemId))
+    if (!item) throw new Error('Item de compra no encontrado')
 
-      if (!rows.length) throw new Error('Compra no encontrada')
-
-      for (const row of rows) {
-        db.prepare('UPDATE productos SET costo = MAX(0, costo - ?) WHERE id = ?').run(
-          Number(row.cantidad || 0) * Number(row.costo_unitario || 0),
-          row.producto_id
-        )
-        db.prepare('DELETE FROM movimientos WHERE referencia = ?').run(
-          `compra:${row.compra_id}:item:${row.item_id}`
-        )
-      }
-
-      db.prepare('DELETE FROM compra_items WHERE compra_id = ?').run(Number(compraItemId))
-      db.prepare('DELETE FROM compras WHERE id = ?').run(Number(compraItemId))
-      return Number(compraItemId)
+    const stock = db.prepare('SELECT stock FROM stock_actual WHERE producto_id = ?')
+      .get(item.producto_id)?.stock ?? 0
+    if (stock < item.cantidad) {
+      throw new Error('No se puede eliminar: parte de esta compra ya fue vendida o ajustada')
     }
 
-    db.prepare('UPDATE productos SET costo = MAX(0, costo - ?) WHERE id = ?').run(
-      Number(item.cantidad || 0) * Number(item.costo_unitario || 0),
-      item.producto_id
-    )
+    const costoARestar = item.modo_costo === 'lote'
+      ? Number(item.costo_lote || 0)
+      : Number(item.cantidad || 0) * Number(item.costo_unitario || 0)
 
-    db.prepare('DELETE FROM movimientos WHERE referencia = ?').run(
-      `compra:${item.compra_id}:item:${item.item_id}`
-    )
-
+    db.prepare('UPDATE productos SET costo = MAX(0, costo - ?) WHERE id = ?')
+      .run(costoARestar, item.producto_id)
+    db.prepare('DELETE FROM movimientos WHERE referencia = ?')
+      .run(`compra:${item.compra_id}:item:${item.item_id}`)
     db.prepare('DELETE FROM compra_items WHERE id = ?').run(item.item_id)
 
-    const remaining = db
-      .prepare('SELECT COUNT(*) AS n FROM compra_items WHERE compra_id = ?')
+    const remaining = db.prepare('SELECT COUNT(*) AS n FROM compra_items WHERE compra_id = ?')
       .get(item.compra_id)
     if ((remaining?.n ?? 0) === 0) {
       db.prepare('DELETE FROM compras WHERE id = ?').run(item.compra_id)
-      return item.item_id
+    } else {
+      reconcilePurchaseTotal(db, item.compra_id)
     }
 
-    reconcilePurchaseTotal(db, item.compra_id)
     return item.item_id
   })
+
+  const eliminarCompra = transaction((compraId) => {
+    const rows = db.prepare(`
+      SELECT ci.id AS item_id, ci.compra_id, ci.producto_id, ci.cantidad,
+             ci.costo_unitario, ci.modo_costo, ci.costo_lote
+      FROM compra_items ci
+      WHERE ci.compra_id = ?
+    `).all(compraId)
+
+    if (!rows.length) throw new Error('Compra no encontrada')
+
+    for (const row of rows) {
+      const stock = db.prepare('SELECT stock FROM stock_actual WHERE producto_id = ?')
+        .get(row.producto_id)?.stock ?? 0
+      if (stock < row.cantidad) {
+        throw new Error('No se puede eliminar la compra: parte de la mercancía ya fue vendida o ajustada')
+      }
+    }
+
+    for (const row of rows) {
+      const costoARestar = row.modo_costo === 'lote'
+        ? Number(row.costo_lote || 0)
+        : Number(row.cantidad || 0) * Number(row.costo_unitario || 0)
+      db.prepare('UPDATE productos SET costo = MAX(0, costo - ?) WHERE id = ?')
+        .run(costoARestar, row.producto_id)
+      db.prepare('DELETE FROM movimientos WHERE referencia = ?')
+        .run(`compra:${row.compra_id}:item:${row.item_id}`)
+    }
+
+    db.prepare('DELETE FROM compra_items WHERE compra_id = ?').run(compraId)
+    db.prepare('DELETE FROM compras WHERE id = ?').run(compraId)
+    return compraId
+  })
+
+  ipcMain.handle('compras:eliminarItem', (_e, { id }) => eliminarCompraItem(Number(id)))
   ipcMain.handle('compras:eliminar', (_e, { id }) => eliminarCompra(Number(id)))
 
   // ---------- Ajustes (mermas, daños, regalos) ----------

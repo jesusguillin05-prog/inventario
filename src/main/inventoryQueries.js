@@ -80,6 +80,12 @@ export function updateProduct(db, payload = {}) {
       : Number(payload.categoria_id)
 
   const costo = Number(payload.costo ?? current.costo ?? 0)
+  const costoUnitario = Number(payload.costo_unitario ?? current.costo_unitario ?? 0)
+  const modoCosto = payload.modo_costo === 'lote' ? 'lote' : 'unitario'
+  const ultimoCostoLote = Number(payload.ultimo_costo_lote ?? current.ultimo_costo_lote ?? 0)
+  const ultimoCantidadLote = Number(
+    payload.ultimo_cantidad_lote ?? current.ultimo_cantidad_lote ?? 0
+  )
   const precio = Number(payload.precio ?? current.precio ?? 0)
   const stockMinimo = Number(payload.stock_minimo ?? current.stock_minimo ?? 0)
   const imagen =
@@ -93,12 +99,29 @@ export function updateProduct(db, payload = {}) {
              nombre = ?,
              categoria_id = ?,
              costo = ?,
+             costo_unitario = ?,
+             modo_costo = ?,
+             ultimo_costo_lote = ?,
+             ultimo_cantidad_lote = ?,
              precio = ?,
              stock_minimo = ?,
              imagen = ?
        WHERE id = ?
     `
-    ).run(sku, nombre, categoriaId, costo, precio, stockMinimo, imagen, productId)
+    ).run(
+      sku,
+      nombre,
+      categoriaId,
+      costo,
+      costoUnitario,
+      modoCosto,
+      ultimoCostoLote,
+      ultimoCantidadLote,
+      precio,
+      stockMinimo,
+      imagen,
+      productId
+    )
   } catch (error) {
     if (String(error?.message || '').includes('UNIQUE constraint failed: productos.sku')) {
       throw new Error('Ya existe un producto con ese SKU', { cause: error })

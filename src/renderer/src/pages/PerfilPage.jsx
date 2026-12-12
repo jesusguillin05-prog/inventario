@@ -13,7 +13,10 @@ export default function PerfilPage({ usuarioActual, onLogout }) {
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    window.api.auth.perfil().then(setPerfil).catch(() => setPerfil(null))
+    window.api.auth
+      .perfil()
+      .then(setPerfil)
+      .catch(() => setPerfil(null))
   }, [])
 
   return (
@@ -169,7 +172,11 @@ export default function PerfilPage({ usuarioActual, onLogout }) {
           )}
         </div>
 
-        {status && <div className="profile-status" role="status">{status}</div>}
+        {status && (
+          <div className="profile-status" role="status">
+            {status}
+          </div>
+        )}
       </Panel>
     </section>
   )

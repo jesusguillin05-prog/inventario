@@ -168,17 +168,24 @@ export function useInventoryData() {
   }
 
   const handleEditProduct = (producto) => {
+    const modoCosto = producto.modo_costo === 'lote' ? 'lot' : 'unit'
+    const costoUnitarioPrevio = Number(producto.costo_unitario || 0)
     const costo =
-      Number(producto.costo ?? 0) > 0 && Number(producto.stock ?? 0) > 0
-        ? Math.round(Number(producto.costo) / Number(producto.stock))
-        : Number(producto.costo ?? 0)
+      modoCosto === 'lote'
+        ? Number(producto.ultimo_costo_lote ?? 0) || costoUnitarioPrevio
+        : costoUnitarioPrevio ||
+          (Number(producto.stock ?? 0) > 0
+            ? Math.round(Number(producto.costo ?? 0) / Number(producto.stock))
+            : Number(producto.costo ?? 0))
 
     setProductForm({
       id: String(producto.id),
       nombre: producto.nombre || '',
       costo,
-      costo_modo: 'unit',
+      costo_modo: modoCosto,
+      costo_unitario: costoUnitarioPrevio,
       costo_total: Number(producto.costo ?? 0),
+      ultimo_cantidad_lote: Number(producto.ultimo_cantidad_lote ?? 0),
       precio: producto.precio ?? '',
       stock_minimo: producto.stock_minimo ?? '',
       stock_inicial: '',
@@ -279,13 +286,13 @@ export function useInventoryData() {
     const stockInicial = Number(productForm.stock_inicial || 0)
     const stockActual = Number(productForm.stock_actual || 0)
     const costoIngresado = Number(productForm.costo || 0)
-    const costoUnitario =
-      productForm.costo_modo === 'lot' && stockInicial > 0
-        ? Math.round(costoIngresado / stockInicial)
-        : costoIngresado
+    const modoCosto = productForm.costo_modo === 'lot' ? 'lote' : 'unitario'
+    const costoUnitario = modoCosto === 'lote' ? 0 : costoIngresado
     const costoAlmacenado = productForm.id
-      ? costoIngresado * stockActual
-      : productForm.costo_modo === 'lot'
+      ? modoCosto === 'lote'
+        ? Number(productForm.costo_total ?? 0)
+        : costoIngresado * stockActual
+      : modoCosto === 'lote'
         ? costoIngresado
         : costoIngresado * stockInicial
     const precioUnitario = Number(productForm.precio || 0)
@@ -296,6 +303,14 @@ export function useInventoryData() {
       categoria_id: Number(selectedCategoryId),
       costo: costoAlmacenado,
       costo_unitario: costoUnitario,
+      modo_costo: modoCosto,
+      ultimo_costo_lote: modoCosto === 'lote' ? costoIngresado : 0,
+      ultimo_cantidad_lote:
+        modoCosto === 'lote'
+          ? productForm.id
+            ? Number(productForm.ultimo_cantidad_lote ?? 0)
+            : stockInicial
+          : 0,
       precio: precioUnitario,
       stock_minimo: Number(productForm.stock_minimo || 0),
       stock_inicial: productForm.id ? 0 : stockInicial,
@@ -488,14 +503,12 @@ export function useInventoryData() {
       return
     }
 
-    const costoUnitario =
-      purchaseForm.costo_modo === 'lote' ? costoIngresado / cantidad : costoIngresado
-    if (!Number.isFinite(costoUnitario) || costoUnitario <= 0) {
-      setStatus(
-        purchaseForm.costo_modo === 'lote'
-          ? 'El costo del lote debe ser mayor a cero'
-          : 'El costo unitario debe ser mayor a cero'
-      )
+    const modoCosto = purchaseForm.costo_modo === 'lote' ? 'lote' : 'unitario'
+    const costoUnitario = modoCosto === 'unitario' ? costoIngresado : 0
+    if (costoIngresado <= 0) {
+      setStatus(modoCosto === 'lote'
+        ? 'El costo del lote debe ser mayor a cero'
+        : 'El costo unitario debe ser mayor a cero')
       return
     }
 
@@ -504,7 +517,14 @@ export function useInventoryData() {
       if (existing) {
         return current.map((item) =>
           String(item.producto_id) === String(producto.id)
-            ? { ...item, cantidad: item.cantidad + cantidad, costo_unitario: costoUnitario }
+            ? {
+                ...item,
+                cantidad: item.cantidad + cantidad,
+                costo_unitario: costoUnitario,
+                modo_costo: modoCosto,
+                costo_lote: modoCosto === 'lote' ? costoIngresado : 0,
+                cantidad_lote: modoCosto === 'lote' ? cantidad : 0
+              }
             : item
         )
       }
@@ -515,7 +535,10 @@ export function useInventoryData() {
           producto_id: Number(producto.id),
           nombre: producto.nombre,
           cantidad,
-          costo_unitario: costoUnitario
+          costo_unitario: costoUnitario,
+          modo_costo: modoCosto,
+          costo_lote: modoCosto === 'lote' ? costoIngresado : 0,
+          cantidad_lote: modoCosto === 'lote' ? cantidad : 0
         }
       ]
     })
@@ -531,7 +554,11 @@ export function useInventoryData() {
   const purchaseCartTotal = useMemo(
     () =>
       purchaseCart.reduce(
-        (sum, item) => sum + Number(item.cantidad || 0) * Number(item.costo_unitario || 0),
+        (sum, item) =>
+          sum +
+          (item.modo_costo === 'lote'
+            ? Number(item.costo_lote || 0)
+            : Number(item.cantidad || 0) * Number(item.costo_unitario || 0)),
         0
       ),
     [purchaseCart]
@@ -540,17 +567,28 @@ export function useInventoryData() {
   const handlePurchaseSubmit = async (event) => {
     event.preventDefault()
 
+    const directQuantity = Number(purchaseForm.cantidad || 0)
+    const directInputCost = Number(purchaseForm.costo_unitario || 0)
+    const directMode = purchaseForm.costo_modo === 'lote' ? 'lote' : 'unitario'
+    const directUnitCost = directMode === 'unitario' ? directInputCost : 0
+
     const items = purchaseCart.length
       ? purchaseCart.map((item) => ({
           producto_id: Number(item.producto_id),
           cantidad: Number(item.cantidad),
-          costo_unitario: Number(item.costo_unitario)
+          costo_unitario: Number(item.costo_unitario),
+          modo_costo: item.modo_costo === 'lote' ? 'lote' : 'unitario',
+          costo_lote: Number(item.costo_lote || 0),
+          cantidad_lote: Number(item.cantidad_lote || 0)
         }))
       : [
           {
             producto_id: Number(purchaseForm.producto_id),
-            cantidad: Number(purchaseForm.cantidad),
-            costo_unitario: Number(purchaseForm.costo_unitario || 0)
+            cantidad: directQuantity,
+            costo_unitario: directUnitCost,
+            modo_costo: directMode,
+            costo_lote: directMode === 'lote' ? directInputCost : 0,
+            cantidad_lote: directMode === 'lote' ? directQuantity : 0
           }
         ]
 
@@ -558,7 +596,9 @@ export function useInventoryData() {
       !items.length ||
       !items[0]?.producto_id ||
       !items[0]?.cantidad ||
-      !items[0]?.costo_unitario
+      (items[0]?.modo_costo === 'lote'
+        ? !items[0]?.costo_lote
+        : !items[0]?.costo_unitario)
     ) {
       setStatus('Completa producto, cantidad y costo del lote')
       return

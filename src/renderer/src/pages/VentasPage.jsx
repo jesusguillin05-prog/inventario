@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
+import ProductCombo from '../components/ProductCombo'
 import {
   formatMoney,
   formatMoneyInput,
@@ -72,32 +73,29 @@ export default function VentasPage({
 
           <label>
             Producto
-            <input
-              list="productos-venta"
+            <ProductCombo
+              productos={productosVenta}
               value={productInputValue}
-              onChange={(event) => {
-                const nombre = event.target.value
+              selectedId={saleForm.producto_id}
+              onSearch={(nombre) => {
                 setProductSearchText(nombre)
-
-                const producto = productosVenta.find(
-                  (item) => item.nombre.toLowerCase() === nombre.trim().toLowerCase()
-                )
-
+                if (!nombre) {
+                  setSaleForm((current) => ({
+                    ...current,
+                    producto_id: '',
+                    precio_unitario: ''
+                  }))
+                }
+              }}
+              onSelect={(producto) => {
+                setProductSearchText(producto.nombre)
                 setSaleForm((current) => ({
                   ...current,
-                  producto_id: producto ? String(producto.id) : '',
-                  precio_unitario: producto ? producto.precio : current.precio_unitario
+                  producto_id: String(producto.id),
+                  precio_unitario: producto.precio
                 }))
               }}
-              placeholder="Escribe el nombre del producto"
             />
-            <datalist id="productos-venta">
-              {productosVenta.map((producto) => (
-                <option key={producto.id} value={producto.nombre}>
-                  {producto.nombre} (stock: {producto.stock})
-                </option>
-              ))}
-            </datalist>
           </label>
 
           {productosVenta.length === 0 && (

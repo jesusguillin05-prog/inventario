@@ -436,7 +436,16 @@ export default function ProductosPage({
                           </div>
                           <div>
                             <span>Costo</span>
-                            <strong>{formatMoney(producto.costo)}</strong>
+                            <strong>
+                              {formatMoney(
+                                producto.modo_costo === 'lote'
+                                  ? producto.ultimo_costo_lote || producto.costo_unitario || producto.costo
+                                  : producto.costo_unitario ||
+                                    (Number(producto.stock || 0) > 0
+                                      ? Math.round(Number(producto.costo || 0) / Number(producto.stock))
+                                      : producto.costo)
+                              )}
+                            </strong>
                           </div>
                         </div>
 

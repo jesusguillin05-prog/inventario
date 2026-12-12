@@ -21,6 +21,26 @@ export function initDb() {
     db.exec('ALTER TABLE productos ADD COLUMN imagen TEXT')
   }
 
+  const hasUnitCostColumn = columns.some((column) => column.name === 'costo_unitario')
+  if (!hasUnitCostColumn) {
+    db.exec('ALTER TABLE productos ADD COLUMN costo_unitario INTEGER NOT NULL DEFAULT 0')
+  }
+
+  const hasCostModeColumn = columns.some((column) => column.name === 'modo_costo')
+  if (!hasCostModeColumn) {
+    db.exec("ALTER TABLE productos ADD COLUMN modo_costo TEXT NOT NULL DEFAULT 'unitario'")
+  }
+
+  const hasLastLotCostColumn = columns.some((column) => column.name === 'ultimo_costo_lote')
+  if (!hasLastLotCostColumn) {
+    db.exec('ALTER TABLE productos ADD COLUMN ultimo_costo_lote INTEGER NOT NULL DEFAULT 0')
+  }
+
+  const hasLastLotQuantityColumn = columns.some((column) => column.name === 'ultimo_cantidad_lote')
+  if (!hasLastLotQuantityColumn) {
+    db.exec('ALTER TABLE productos ADD COLUMN ultimo_cantidad_lote INTEGER NOT NULL DEFAULT 0')
+  }
+
   const rows = db.prepare('SELECT id, sku FROM productos WHERE sku IS NOT NULL ORDER BY id').all()
   const seen = new Set()
 
@@ -46,6 +66,38 @@ export function initDb() {
     }
     if (!userColumns.some((column) => column.name === 'recovery_salt')) {
       db.exec('ALTER TABLE usuarios ADD COLUMN recovery_salt TEXT')
+    }
+  }
+
+  const migratedColumns = db.prepare('PRAGMA table_info(productos)').all()
+  if (migratedColumns.some((column) => column.name === 'costo_unitario')) {
+    const rowsToMigrate = db
+      .prepare(
+        `
+      SELECT p.id, p.costo, COALESCE(s.stock, 0) AS stock
+      FROM productos p
+      LEFT JOIN stock_actual s ON s.producto_id = p.id
+      WHERE p.costo_unitario = 0
+    `
+      )
+      .all()
+    const updateUnitCost = db.prepare('UPDATE productos SET costo_unitario = ? WHERE id = ?')
+
+    for (const row of rowsToMigrate) {
+      const stock = Number(row.stock || 0)
+      const totalCost = Number(row.costo || 0)
+      const unitCost = stock > 0 ? Math.round(totalCost / stock) : totalCost
+      updateUnitCost.run(unitCost, row.id)
+    }
+  }
+
+  const purchaseItemColumns = db.prepare('PRAGMA table_info(compra_items)').all()
+  if (purchaseItemColumns.length > 0) {
+    if (!purchaseItemColumns.some((column) => column.name === 'modo_costo')) {
+      db.exec("ALTER TABLE compra_items ADD COLUMN modo_costo TEXT NOT NULL DEFAULT 'unitario'")
+    }
+    if (!purchaseItemColumns.some((column) => column.name === 'costo_lote')) {
+      db.exec('ALTER TABLE compra_items ADD COLUMN costo_lote INTEGER NOT NULL DEFAULT 0')
     }
   }
 

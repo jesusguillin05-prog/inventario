@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
+import ProductCombo from '../components/ProductCombo'
 import {
   formatMoney,
   formatMoneyInput,
@@ -42,6 +43,26 @@ export default function ComprasPage({
   )
   const productInputValue = selectedProduct ? selectedProduct.nombre : productSearchText
 
+  const selectPurchaseProduct = (producto) => {
+    const modoCosto = producto.modo_costo === 'lote' ? 'lote' : 'unitario'
+    const costoUnitario = producto
+      ? modoCosto === 'lote'
+        ? Number(producto.ultimo_costo_lote || 0)
+        : Number(producto.costo_unitario || 0) ||
+          (Number(producto.stock || 0) > 0
+            ? Math.round(Number(producto.costo || 0) / Number(producto.stock))
+            : Number(producto.costo || 0))
+      : ''
+
+    setProductSearchText(producto.nombre)
+    setPurchaseForm((current) => ({
+      ...current,
+      producto_id: String(producto.id),
+      costo_modo: modoCosto,
+      costo_unitario: costoUnitario
+    }))
+  }
+
   return (
     <section className="grid-2">
       <Panel>
@@ -81,32 +102,22 @@ export default function ComprasPage({
 
           <label>
             Producto
-            <input
-              list="productos-compra"
+            <ProductCombo
+              productos={productosCompra}
               value={productInputValue}
-              onChange={(event) => {
-                const nombre = event.target.value
+              selectedId={purchaseForm.producto_id}
+              onSearch={(nombre) => {
                 setProductSearchText(nombre)
-
-                const producto = productosCompra.find(
-                  (item) => item.nombre.toLowerCase() === nombre.trim().toLowerCase()
-                )
-
-                setPurchaseForm((current) => ({
-                  ...current,
-                  producto_id: producto ? String(producto.id) : '',
-                  costo_unitario: producto ? producto.costo : current.costo_unitario
-                }))
+                if (!nombre) {
+                  setPurchaseForm((current) => ({
+                    ...current,
+                    producto_id: '',
+                    costo_unitario: ''
+                  }))
+                }
               }}
-              placeholder="Escribe el nombre del producto"
+              onSelect={selectPurchaseProduct}
             />
-            <datalist id="productos-compra">
-              {productosCompra.map((producto) => (
-                <option key={producto.id} value={producto.nombre}>
-                  {producto.nombre} (stock: {producto.stock})
-                </option>
-              ))}
-            </datalist>
           </label>
 
           {productosCompra.length === 0 && (
@@ -191,11 +202,20 @@ export default function ComprasPage({
                   <div>
                     <span>{item.nombre}</span>
                     <small>
-                      {item.cantidad} × {formatMoney(item.costo_unitario)}
+                      {item.cantidad} unidad(es) ·{' '}
+                      {item.modo_costo === 'lote'
+                        ? `Lote ${formatMoney(item.costo_lote)}`
+                        : formatMoney(item.costo_unitario)}
                     </small>
                   </div>
                   <div className="cart-row-actions">
-                    <strong>{formatMoney(item.cantidad * item.costo_unitario)}</strong>
+                    <strong>
+                      {formatMoney(
+                        item.modo_costo === 'lote'
+                          ? item.costo_lote
+                          : item.cantidad * item.costo_unitario
+                      )}
+                    </strong>
                     <button
                       type="button"
                       className="text-btn"
@@ -252,34 +272,28 @@ export default function ComprasPage({
 
           <label>
             Producto
-            <input
-              list="productos-ajuste"
+            <ProductCombo
+              productos={productosAjuste}
               value={
                 productosAjuste.find(
                   (producto) => String(producto.id) === String(adjustmentForm.producto_id)
                 )?.nombre ?? adjustmentSearchText
               }
-              onChange={(event) => {
-                const nombre = event.target.value
+              selectedId={adjustmentForm.producto_id}
+              onSearch={(nombre) => {
                 setAdjustmentSearchText(nombre)
-                const producto = productosAjuste.find(
-                  (item) => item.nombre.toLowerCase() === nombre.trim().toLowerCase()
-                )
-
+                if (!nombre) {
+                  setAdjustmentForm((current) => ({ ...current, producto_id: '' }))
+                }
+              }}
+              onSelect={(producto) => {
+                setAdjustmentSearchText(producto.nombre)
                 setAdjustmentForm((current) => ({
                   ...current,
-                  producto_id: producto ? String(producto.id) : ''
+                  producto_id: String(producto.id)
                 }))
               }}
-              placeholder="Escribe el nombre del producto"
             />
-            <datalist id="productos-ajuste">
-              {productosAjuste.map((producto) => (
-                <option key={producto.id} value={producto.nombre}>
-                  {producto.nombre} (stock: {producto.stock})
-                </option>
-              ))}
-            </datalist>
           </label>
 
           {productosAjuste.length === 0 && (

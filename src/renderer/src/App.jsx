@@ -12,6 +12,7 @@ import VentasPage from './pages/VentasPage'
 import { monthLabel, thisMonth, today, looksLikeError } from './utils/format'
 import LoginPage from './pages/LoginPage'
 import PerfilPage from './pages/PerfilPage'
+import PropTypes from 'prop-types'
 
 const PAGE_TITLES = {
   dashboard: { title: 'Resumen', subtitle: 'Cómo va tu negocio' },
@@ -34,6 +35,27 @@ const NAV_ITEMS = [
   ['configuracion', 'Configuración'],
   ['perfil', 'Perfil']
 ]
+
+const NAV_ICONS = {
+  dashboard: 'M3 12a9 9 0 1 1 18 0v7H3v-7Zm4 7v-5m5 5v-8m5 8v-3',
+  productos: 'M12 2l9 5-9 5-9-5 9-5Zm-9 5v10l9 5 9-5V7M12 12v10',
+  ventas: 'M3 3h18l-2 13H6L3 3Zm3 18h12M8 9h8',
+  compras: 'M3 6h18M5 6v12h14V6M8 10h8M9 14h6',
+  gastos: 'M4 7h16v12H4V7Zm4-3h8v3H8V4Zm2 7h4',
+  reportes: 'M4 20V10m5 10V4m5 16v-7m5 7V7',
+  configuracion: 'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7-3.5 2-1-2-4-2 1-2-1-1-2h-4l-1 2-2 1-2-1-2 4 2 1v2l-2 1 2 4 2-1 2 1 1 2h4l1-2 2-1 2 1 2-4-2-1v-2Z',
+  perfil: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0'
+}
+
+function NavIcon({ name }) {
+  return (
+    <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={NAV_ICONS[name]} />
+    </svg>
+  )
+}
+
+NavIcon.propTypes = { name: PropTypes.string.isRequired }
 
 function App() {
   const [authChecked, setAuthChecked] = useState(false)
@@ -131,6 +153,13 @@ function App() {
           : `${page.subtitle} · ${monthLabel(reportMonth)}`
         : page.subtitle
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem('sidebarCollapsed') === 'true'
+    } catch {
+      return false
+    }
+  })
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -143,6 +172,14 @@ function App() {
     }
     checkAuth()
   }, [])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('sidebarCollapsed', String(sidebarCollapsed))
+    } catch {
+      // Mantener el estado aunque no esté disponible el almacenamiento local.
+    }
+  }, [sidebarCollapsed])
 
   if (!authChecked) {
     return (
@@ -166,8 +203,8 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-hidden' : ''}`}>
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="brand-block">
           {branding.logoDataUrl ? (
             <img className="brand-logo" src={branding.logoDataUrl} alt="Logo de la empresa" />
@@ -185,9 +222,14 @@ function App() {
               key={id}
               type="button"
               className={tab === id ? 'tab-button active' : 'tab-button'}
-              onClick={() => setTab(id)}
+              title={label}
+              onClick={() => {
+                setTab(id)
+                if (window.innerWidth <= 800) setSidebarCollapsed(true)
+              }}
             >
-              {label}
+              <NavIcon name={id} />
+              <span className="nav-label">{label}</span>
             </button>
           ))}
         </nav>
@@ -196,6 +238,18 @@ function App() {
       <main className="main-panel">
         <div className="content-inner">
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="sidebar-toggle"
+              aria-label="Ocultar o mostrar el menú"
+              title="Ocultar o mostrar el menú"
+              onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 6h18M3 12h18m-7 6h7" />
+              </svg>
+            </button>
+
             <div className="notification-wrapper">
               <button
                 type="button"

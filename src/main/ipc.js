@@ -1,13 +1,13 @@
-import { ipcMain } from 'electron'
-import { getDb, transaction } from './db.js'
+import { app, dialog, ipcMain } from 'electron'
+import { closeDb, getDb, getDbFile, transaction } from './db.js'
 import { getProductList, normalizeSku, toggleProduct, updateProduct } from './inventoryQueries.js'
 import { getMonthlyReport, getDailyReport } from './reportQueries.js'
 import { reconcilePurchaseTotal } from './purchaseUtils.js'
 import { reconcileSaleTotal } from './saleUtils.js'
-import { saveProductImage } from './productImageStorage.js'
+import { saveProductImage, getProductImagesDirectory } from './productImageStorage.js'
 import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { extname } from 'node:path'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { extname, join } from 'node:path'
 
 // Fecha LOCAL (toISOString usa UTC y en Colombia, después de las 7 pm, daría el día siguiente)
 const hoy = () => {
@@ -669,5 +669,68 @@ export function registerIpc() {
     } catch {
       return ''
     }
+  })
+
+  // ---------- Copia de seguridad y restauración ----------
+  ipcMain.handle('sistema:crearRespaldo', async () => {
+    const selected = await dialog.showOpenDialog({
+      title: 'Selecciona dónde guardar la copia de seguridad',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (selected.canceled || !selected.filePaths.length) return { canceled: true }
+
+    const stamp = hoy().replace(/-/g, '')
+    const time = new Date()
+    const suffix = `${String(time.getHours()).padStart(2, '0')}${String(time.getMinutes()).padStart(2, '0')}`
+    const backupDir = join(selected.filePaths[0], `inventario-respaldo-${stamp}-${suffix}`)
+    mkdirSync(backupDir, { recursive: true })
+
+    try {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    } catch {
+      // La copia también puede hacerse si WAL no requiere consolidación.
+    }
+
+    copyFileSync(getDbFile(), join(backupDir, 'inventario.db'))
+
+    const imagesDir = getProductImagesDirectory()
+    if (existsSync(imagesDir)) {
+      cpSync(imagesDir, join(backupDir, 'product-images'), { recursive: true })
+    }
+
+    return { success: true, ruta: backupDir }
+  })
+
+  ipcMain.handle('sistema:restaurarRespaldo', async () => {
+    const selected = await dialog.showOpenDialog({
+      title: 'Selecciona la carpeta de respaldo',
+      properties: ['openDirectory']
+    })
+    if (selected.canceled || !selected.filePaths.length) return { canceled: true }
+
+    const backupDir = selected.filePaths[0]
+    const backupDb = join(backupDir, 'inventario.db')
+    if (!existsSync(backupDb)) {
+      throw new Error('La carpeta seleccionada no contiene inventario.db')
+    }
+
+    const header = readFileSync(backupDb).subarray(0, 16).toString('ascii')
+    if (header !== 'SQLite format 3\0') {
+      throw new Error('El archivo de respaldo no es una base SQLite válida')
+    }
+
+    closeDb()
+    copyFileSync(backupDb, getDbFile())
+
+    const backupImages = join(backupDir, 'product-images')
+    const imagesDir = getProductImagesDirectory()
+    if (existsSync(backupImages)) {
+      rmSync(imagesDir, { recursive: true, force: true })
+      cpSync(backupImages, imagesDir, { recursive: true })
+    }
+
+    app.relaunch()
+    app.exit(0)
+    return { success: true }
   })
 }

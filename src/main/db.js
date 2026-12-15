@@ -106,6 +106,19 @@ export function initDb() {
 
 export const getDb = () => db
 
+export const getDbFile = () => join(app.getPath('userData'), 'inventario.db')
+
+export const closeDb = () => {
+  if (!db) return
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  } catch {
+    // SQLite puede estar cerrándose durante el reemplazo de la base.
+  }
+  db.close()
+  db = null
+}
+
 // Reemplazo de db.transaction(): si algo falla, se revierte todo
 export function transaction(fn) {
   return (...args) => {

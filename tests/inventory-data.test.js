@@ -19,6 +19,10 @@ const schema = `
     nombre TEXT NOT NULL,
     categoria_id INTEGER REFERENCES categorias(id),
     costo INTEGER NOT NULL DEFAULT 0,
+    costo_unitario INTEGER NOT NULL DEFAULT 0,
+    modo_costo TEXT NOT NULL DEFAULT 'unitario',
+    ultimo_costo_lote INTEGER NOT NULL DEFAULT 0,
+    ultimo_cantidad_lote INTEGER NOT NULL DEFAULT 0,
     precio INTEGER NOT NULL DEFAULT 0,
     stock_minimo INTEGER NOT NULL DEFAULT 0,
     imagen TEXT,
@@ -121,7 +125,9 @@ test('el valor del inventario usa el costo total del lote actual y no lo multipl
       compra_id INTEGER NOT NULL,
       producto_id INTEGER NOT NULL,
       cantidad INTEGER NOT NULL,
-      costo_unitario INTEGER NOT NULL
+      costo_unitario INTEGER NOT NULL,
+      modo_costo TEXT NOT NULL DEFAULT 'unitario',
+      costo_lote INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE gastos (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,7 +185,9 @@ test('un mismo ticket con dos productos no duplica los ingresos en el reporte', 
       compra_id INTEGER NOT NULL,
       producto_id INTEGER NOT NULL,
       cantidad INTEGER NOT NULL,
-      costo_unitario INTEGER NOT NULL
+      costo_unitario INTEGER NOT NULL,
+      modo_costo TEXT NOT NULL DEFAULT 'unitario',
+      costo_lote INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE gastos (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -232,6 +240,10 @@ test('recalcula el total de la compra al quitar un producto del carrito', () => 
       nombre TEXT NOT NULL,
       categoria_id INTEGER REFERENCES categorias(id),
       costo INTEGER NOT NULL DEFAULT 0,
+      costo_unitario INTEGER NOT NULL DEFAULT 0,
+      modo_costo TEXT NOT NULL DEFAULT 'unitario',
+      ultimo_costo_lote INTEGER NOT NULL DEFAULT 0,
+      ultimo_cantidad_lote INTEGER NOT NULL DEFAULT 0,
       precio INTEGER NOT NULL DEFAULT 0,
       stock_minimo INTEGER NOT NULL DEFAULT 0,
       activo INTEGER NOT NULL DEFAULT 1
@@ -257,7 +269,9 @@ test('recalcula el total de la compra al quitar un producto del carrito', () => 
       compra_id INTEGER NOT NULL,
       producto_id INTEGER NOT NULL,
       cantidad INTEGER NOT NULL,
-      costo_unitario INTEGER NOT NULL
+      costo_unitario INTEGER NOT NULL,
+      modo_costo TEXT NOT NULL DEFAULT 'unitario',
+      costo_lote INTEGER NOT NULL DEFAULT 0
     );
   `)
 
@@ -324,6 +338,10 @@ test('recalcula el total de la venta al quitar un producto del ticket', () => {
       nombre TEXT NOT NULL,
       categoria_id INTEGER REFERENCES categorias(id),
       costo INTEGER NOT NULL DEFAULT 0,
+      costo_unitario INTEGER NOT NULL DEFAULT 0,
+      modo_costo TEXT NOT NULL DEFAULT 'unitario',
+      ultimo_costo_lote INTEGER NOT NULL DEFAULT 0,
+      ultimo_cantidad_lote INTEGER NOT NULL DEFAULT 0,
       precio INTEGER NOT NULL DEFAULT 0,
       stock_minimo INTEGER NOT NULL DEFAULT 0,
       activo INTEGER NOT NULL DEFAULT 1

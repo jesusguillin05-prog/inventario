@@ -1,5 +1,5 @@
-appId: com.electron.app
-productName: inventario
+appId: com.inventario.app
+productName: Inventario
 directories:
   buildResources: build
 files:
@@ -37,6 +37,3 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
-publish:
-  provider: generic
-  url: https://example.com/auto-updates

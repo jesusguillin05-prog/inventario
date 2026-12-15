@@ -55,5 +55,9 @@ contextBridge.exposeInMainWorld('api', {
   reportes: {
     mensual: invoke('reportes:mensual'),
     diario: invoke('reportes:diario')
+  },
+  sistema: {
+    crearRespaldo: invoke('sistema:crearRespaldo'),
+    restaurarRespaldo: invoke('sistema:restaurarRespaldo')
   }
 })

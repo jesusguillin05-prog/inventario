@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types'
 import Panel from '../components/Panel'
 import { colorPresets } from '../utils/branding'
+import { useState } from 'react'
 
 export default function ConfiguracionPage({
   branding,
@@ -8,6 +9,16 @@ export default function ConfiguracionPage({
   handleLogoUpload,
   handleResetBranding
 }) {
+  const [isResetting, setIsResetting] = useState(false)
+  const [backupStatus, setBackupStatus] = useState('')
+  const [backupLoading, setBackupLoading] = useState(false)
+
+  const resetBranding = () => {
+    setIsResetting(true)
+    handleResetBranding()
+    setTimeout(() => setIsResetting(false), 1000)
+  }
+
   return (
     <Panel>
       <div className="settings-grid">
@@ -103,9 +114,74 @@ export default function ConfiguracionPage({
       </div>
 
       <div className="settings-actions">
-        <button type="button" className="secondary-btn" onClick={handleResetBranding}>
-          Restablecer colores
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={resetBranding}
+          disabled={isResetting}
+        >
+          {isResetting ? 'Restableciendo...' : 'Restablecer colores'}
         </button>
+      </div>
+
+      <div className="backup-section">
+        <div>
+          <h3 className="section-label">Copia de seguridad</h3>
+          <p className="backup-description">
+            Guarda una copia de la base de datos y las imágenes de productos.
+          </p>
+        </div>
+
+        <div className="backup-actions">
+          <button
+            type="button"
+            className="primary-btn"
+            disabled={backupLoading}
+            onClick={async () => {
+              setBackupLoading(true)
+              setBackupStatus('')
+              try {
+                const result = await window.api.sistema.crearRespaldo()
+                setBackupStatus(
+                  result.canceled
+                    ? 'Copia de seguridad cancelada'
+                    : `Copia creada en: ${result.ruta}`
+                )
+              } catch (error) {
+                setBackupStatus(error?.message || 'No se pudo crear la copia')
+              } finally {
+                setBackupLoading(false)
+              }
+            }}
+          >
+            Crear copia
+          </button>
+
+          <button
+            type="button"
+            className="secondary-btn"
+            disabled={backupLoading}
+            onClick={async () => {
+              setBackupLoading(true)
+              setBackupStatus('')
+              try {
+                const result = await window.api.sistema.restaurarRespaldo()
+                setBackupStatus(
+                  result.canceled
+                    ? 'Restauración cancelada'
+                    : 'Restauración completada. Reiniciando...'
+                )
+              } catch (error) {
+                setBackupStatus(error?.message || 'No se pudo restaurar la copia')
+                setBackupLoading(false)
+              }
+            }}
+          >
+            Restaurar copia
+          </button>
+        </div>
+
+        {backupStatus && <p className="backup-status">{backupStatus}</p>}
       </div>
     </Panel>
   )

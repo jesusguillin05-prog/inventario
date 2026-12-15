@@ -181,6 +181,28 @@ function App() {
     }
   }, [sidebarCollapsed])
 
+  useEffect(() => {
+    if (!notificationsOpen) return undefined
+
+    const closeOnOutsideClick = (event) => {
+      if (!event.target.closest('.notification-wrapper')) {
+        setNotificationsOpen(false)
+      }
+    }
+
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setNotificationsOpen(false)
+    }
+
+    document.addEventListener('mousedown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [notificationsOpen])
+
   if (!authChecked) {
     return (
       <main className="login-screen">
@@ -250,37 +272,55 @@ function App() {
               </svg>
             </button>
 
-            <div className="notification-wrapper">
+            <div className="topbar-actions-right">
+              <div className="notification-wrapper">
+                <button
+                  type="button"
+                  className="notification-toggle"
+                  aria-label="Notificaciones de stock"
+                  onClick={() => setNotificationsOpen((open) => !open)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 1 1-6 0m6 0H9" />
+                  </svg>
+                  {stockAlerts.length > 0 && <span className="notification-dot" />}
+                </button>
+
+                {notificationsOpen && stockAlerts.length > 0 && (
+                  <div className="notification-panel" aria-live="polite">
+                    {stockAlerts.map((producto) => (
+                      <div
+                        key={producto.id}
+                        className={`notification-item ${
+                          producto.estado === 'agotado' ? 'is-alert' : ''
+                        }`}
+                      >
+                        <div>
+                          <strong>{producto.nombre}</strong>
+                          <small>{producto.stock} unidades</small>
+                        </div>
+                        <span>{producto.estado === 'agotado' ? 'Agotado' : 'Stock bajo'}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
-                className="notification-toggle"
-                aria-label="Notificaciones de stock"
-                onClick={() => setNotificationsOpen((open) => !open)}
+                className="topbar-profile"
+                aria-label="Abrir perfil"
+                title="Perfil"
+                onClick={() => setTab('perfil')}
               >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 1 1-6 0m6 0H9" />
-                </svg>
-                {stockAlerts.length > 0 && <span className="notification-dot" />}
+                {String(authenticatedUser || 'AP')
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part[0])
+                  .join('')
+                  .toUpperCase()}
               </button>
-
-              {notificationsOpen && stockAlerts.length > 0 && (
-                <div className="notification-panel" aria-live="polite">
-                  {stockAlerts.map((producto) => (
-                    <div
-                      key={producto.id}
-                      className={`notification-item ${
-                        producto.estado === 'agotado' ? 'is-alert' : ''
-                      }`}
-                    >
-                      <div>
-                        <strong>{producto.nombre}</strong>
-                        <small>{producto.stock} unidades</small>
-                      </div>
-                      <span>{producto.estado === 'agotado' ? 'Agotado' : 'Stock bajo'}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
 

@@ -457,10 +457,14 @@ export default function ProductosPage({
                         <div className="product-card-actions">
                           <button
                             type="button"
-                            className="secondary-btn small-btn"
+                            className="secondary-btn product-icon-btn product-edit-btn"
                             onClick={() => openEditProductModal(producto)}
+                            aria-label={`Editar ${producto.nombre}`}
+                            title="Editar producto"
                           >
-                            Editar
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M14.7 5.3l4 4M4 20l4.2-1 10.1-10.1a1.4 1.4 0 0 0 0-2l-1.2-1.2a1.4 1.4 0 0 0-2 0L5 15.8 4 20Z" />
+                            </svg>
                           </button>
                           <button
                             type="button"
@@ -476,10 +480,14 @@ export default function ProductosPage({
                           </button>
                           <button
                             type="button"
-                            className="secondary-btn danger-btn small-btn"
+                            className="secondary-btn danger-btn product-icon-btn product-delete-btn"
                             onClick={() => handleDeleteProduct(producto)}
+                            aria-label={`Eliminar ${producto.nombre}`}
+                            title="Eliminar producto"
                           >
-                            Eliminar
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M4 7h16M9 7V4h6v3m-8 0l1 13h8l1-13M10 11v5m4-5v5" />
+                            </svg>
                           </button>
                         </div>
                       </div>
